@@ -1,0 +1,7 @@
+clouddesk:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: clouddesk.duckdb
+      threads: 4

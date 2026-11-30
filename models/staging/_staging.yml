@@ -1,0 +1,97 @@
+version: 2
+
+models:
+  - name: stg_accounts
+    description: "Cleaned accounts — one row per account."
+    columns:
+      - name: account_id
+        description: "Primary key."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "Staging grain is one row per account; duplicates would fan out every join on account_id."
+                  breaks_if_failed: "dim_account and ticket/account reports would double-count the same customer."
+          - not_null:
+              config:
+                meta:
+                  why: "Every account row must be identifiable."
+                  breaks_if_failed: "Null keys drop out of joins and break relationships tests into marts."
+
+  - name: stg_subscriptions
+    description: >
+      Cleaned subscriptions — one row per subscription. Placeholder mrr (var mrr_placeholder)
+      is nulled with is_mrr_placeholder=true so revenue rollups never treat it as money.
+      Snapshot still reads source and keeps raw 99999.
+    columns:
+      - name: subscription_id
+        description: "Primary key (staging). Snapshot unique_key is tested on source, not here."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "int_account_subscriptions aggregates active seats/MRR and picks current_plan per subscription_id."
+                  breaks_if_failed: "Duplicate staging ids would inflate current_mrr / total_active_seats and can make the wrong row win current_plan."
+          - not_null:
+              config:
+                meta:
+                  why: "Rollups and primary-subscription selection key off subscription_id in intermediate."
+                  breaks_if_failed: "Null ids drop out of aggregates or create an unattributable current_plan line."
+      - name: mrr
+        description: "Monthly recurring revenue; null when is_mrr_placeholder (Finance)."
+      - name: is_mrr_placeholder
+        description: "True when raw mrr equaled var mrr_placeholder (99999)."
+
+  - name: stg_users
+    description: "Cleaned users — one row per user."
+    columns:
+      - name: user_id
+        description: "Primary key."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "User grain must stay one row per user_id."
+                  breaks_if_failed: "Any future user mart or seat counts would inflate headcount."
+          - not_null:
+              config:
+                meta:
+                  why: "Users without an id cannot be keyed in the warehouse."
+                  breaks_if_failed: "Downstream joins on user_id would silently drop or duplicate rows."
+
+  - name: stg_tickets
+    description: "Cleaned tickets — one row per ticket."
+    columns:
+      - name: ticket_id
+        description: "Primary key."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "Ticket grain is one row per ticket_id after cleaning."
+                  breaks_if_failed: "fct_tickets would double-count volume and skew resolution metrics."
+          - not_null:
+              config:
+                meta:
+                  why: "A ticket without an id is not a usable support event."
+                  breaks_if_failed: "Fact loads and degenerate-dimension joins would fail or drop events."
+      - name: ticket_priority
+        description: "low | medium | high | urgent (lowercased; urgent kept as its own level)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['low', 'medium', 'high', 'urgent']
+              config:
+                meta:
+                  why: "Raw priority had High 123 / high 119 / URGENT 122 / Medium 129 / Low 107; staging lower() and keeps urgent."
+                  breaks_if_failed: "Unexpected values fall outside SLA dashboards; High/high would split and undercount high priority."
+      - name: ticket_status
+        description: "open | closed | resolved (lowercased; closed ≠ resolved)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed', 'resolved']
+              config:
+                meta:
+                  why: "Raw had closed 149 + Closed 149; staging lower() so one closed bucket."
+                  breaks_if_failed: "Filters like status = 'closed' miss Title-Case rows and understate closures."

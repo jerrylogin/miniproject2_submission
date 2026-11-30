@@ -1,0 +1,154 @@
+version: 2
+
+models:
+  - name: dim_account
+    description: "One row per account — current attributes and current subscription rollup (from int_account_subscriptions)."
+    columns:
+      - name: account_id
+        description: "Primary key; join key from fct_tickets."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "Dimension grain is one row per account for star-schema joins."
+                  breaks_if_failed: "Fact-to-dim joins fan out; revenue and ticket rates per account inflate."
+          - not_null:
+              config:
+                meta:
+                  why: "Every dimension member must be addressable."
+                  breaks_if_failed: "Orphan facts cannot attach to a customer in BI."
+      - name: industry
+        description: "Lowercased industry; missing values labeled unknown."
+        data_tests:
+          - not_null:
+              config:
+                meta:
+                  why: "Raw data had 4 accounts with null industry; staging maps them to unknown. This test proves that mapping held."
+                  breaks_if_failed: "Those 4 accounts (and any new nulls) vanish from industry breakdowns on dim_account."
+      - name: region
+        description: "na | latam | apac | emea (lowercased)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['na', 'latam', 'apac', 'emea']
+              config:
+                meta:
+                  why: "Region is a core geo slice (60 accounts across na/latam/apac/emea). Value 'na' means North America after lower()."
+                  breaks_if_failed: "Unknown regions drop out of regional dashboards. Screencast note: pandas read_csv treats NA as missing — exporting 'na' uppercase as NA would null out North America."
+      - name: current_plan
+        description: "Primary active plan (latest started_at) or none if no active subscription."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['starter', 'team', 'business', 'enterprise', 'none']
+              config:
+                meta:
+                  why: "24 accounts have no active sub → plan 'none'; others use cleaned plan labels from staging."
+                  breaks_if_failed: "Unexpected plan strings break plan-mix reports (e.g. leftover Title-Case Enterprise)."
+      - name: current_mrr
+        description: >
+          Sum of non-placeholder active mrr. 0 if no active subscriptions (known zero).
+          Null if the account has active subscriptions but every active mrr was a Finance placeholder
+          (unknown real revenue — accounts 1, 7, 13, 20 in this dataset).
+      - name: n_active_subscriptions
+        description: "Count of active subscriptions (includes placeholder-mrr lines)."
+      - name: n_active_mrr_placeholders
+        description: "Count of active subscriptions whose mrr was the Finance placeholder (99999)."
+
+  - name: fct_tickets
+    description: "One row per support ticket — star-schema fact (event attrs + measures; account labels on dim_account)."
+    columns:
+      - name: ticket_id
+        description: "Degenerate dimension / primary key of the fact."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "fct_tickets grain is one row per ticket (600 distinct ticket_ids in this dataset)."
+                  breaks_if_failed: "A duplicated ticket_id would double-count that account's volume and inflate churn-risk style support-load metrics."
+          - not_null:
+              config:
+                meta:
+                  why: "Every fact row must identify the ticket event."
+                  breaks_if_failed: "Null ticket_ids cannot be reconciled to source or dashboards."
+      - name: account_id
+        description: "FK to dim_account."
+        data_tests:
+          - not_null:
+              config:
+                meta:
+                  why: "Tickets without an account cannot be attributed to a customer."
+                  breaks_if_failed: "Revenue-vs-support joins understate cost for real accounts."
+          - relationships:
+              arguments:
+                to: ref('dim_account')
+                field: account_id
+              config:
+                meta:
+                  why: "Phase 3 found 0 orphan tickets today. This guards future loads so every ticket still lands on dim_account."
+                  breaks_if_failed: "One orphan would silently drop from inner-joined revenue-vs-support reports and understate support load."
+      - name: ticket_priority
+        description: "low | medium | high | urgent."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['low', 'medium', 'high', 'urgent']
+              config:
+                meta:
+                  why: "Raw priority had five spellings (High 123, high 119, URGENT 122, Medium 129, Low 107). Staging lower() + keep urgent as its own level."
+                  breaks_if_failed: "Without cleaning, 'high' splits into two buckets and SLA reports undercount high priority by roughly half of the High/high mass."
+      - name: ticket_status
+        description: "open | closed | resolved."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed', 'resolved']
+              config:
+                meta:
+                  why: "Raw status had closed 149 + Closed 149 (plus open/resolved). Staging lower() so filters hit one bucket."
+                  breaks_if_failed: "status = 'closed' would miss half of closed tickets and understate closures / overstate backlog."
+      - name: opened_date
+        description: "Calendar date the ticket opened; role-playing FK to dim_date."
+        data_tests:
+          - not_null:
+              config:
+                meta:
+                  why: "Open date is required for time-series ticket volume."
+                  breaks_if_failed: "Monthly opened-ticket charts lose rows with null dates."
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+              config:
+                meta:
+                  why: "Role-playing dim_date as 'opened on' needs referential integrity."
+                  breaks_if_failed: "Date-role joins fail; opened-by-month reports undercount."
+      - name: closed_date
+        description: "Calendar date closed/resolved; null if still open. Role-playing FK to dim_date."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+              config:
+                where: "closed_date is not null"
+                meta:
+                  why: "Finished tickets must map to dim_date as 'closed on'; open tickets may be null."
+                  breaks_if_failed: "Closed-per-month reports drop tickets whose close date is outside the spine."
+
+  - name: dim_date
+    description: "One row per calendar day (2022-06-15 through 2025-07-01) via dbt_utils.date_spine."
+    columns:
+      - name: date_day
+        description: "Primary key; join target for opened_date and closed_date."
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  why: "Date dimension grain is one row per day."
+                  breaks_if_failed: "Role-playing joins fan out fact rows across duplicate days."
+          - not_null:
+              config:
+                meta:
+                  why: "Every spine day must be a real date key."
+                  breaks_if_failed: "Null date keys break every time-based join from the fact."

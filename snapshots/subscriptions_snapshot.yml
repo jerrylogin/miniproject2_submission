@@ -1,0 +1,15 @@
+snapshots:
+  - name: subscriptions_snapshot
+    relation: source('raw', 'subscriptions')
+    description: >
+      SCD Type 2 history of raw subscriptions. Built from source (not staging) so cleaning-rule
+      changes do not invent false versions. Strategy is check because updated_at is unreliable
+      (Phase 3 #3). Tracks plan, seats, mrr, and status.
+    config:
+      unique_key: subscription_id
+      strategy: check
+      check_cols:
+        - plan
+        - seats
+        - mrr
+        - status

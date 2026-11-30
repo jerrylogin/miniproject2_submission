@@ -1,0 +1,29 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: main_raw
+    description: "Raw CloudDesk tables, loaded as dbt seeds (stand-in for an EL tool)."
+    tables:
+      - name: accounts
+        description: "One row per customer account."
+      - name: subscriptions
+        description: "One row per subscription; an account can have more than one."
+        columns:
+          - name: subscription_id
+            description: "Primary key of the raw subscription (also unique_key for subscriptions_snapshot)."
+            data_tests:
+              - unique:
+                  config:
+                    meta:
+                      why: "Phase 7 snapshot unique_key is subscription_id on this source. Duplicates would make SCD2 match the wrong history rows."
+                      breaks_if_failed: "subscriptions_snapshot would attach plan/mrr changes to the wrong subscription versions."
+              - not_null:
+                  config:
+                    meta:
+                      why: "Snapshot check strategy needs a non-null unique_key on every source row."
+                      breaks_if_failed: "dbt snapshot cannot reliably match or version null-keyed source rows."
+      - name: users
+        description: "One row per user belonging to an account."
+      - name: tickets
+        description: "One row per support ticket."

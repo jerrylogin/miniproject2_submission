@@ -1,0 +1,20 @@
+# Python environment
+.venv/
+
+# dbt build artifacts
+target/
+logs/
+dbt_packages/
+
+# Local DuckDB database (rebuildable; never commit data files)
+*.duckdb
+*.duckdb.wal
+
+# Secrets (Snowflake credentials in Phase 11)
+.env
+
+# Course material that must not be published
+mp2data/mp2_INSTRUCTOR-KEY.md
+
+# macOS clutter
+.DS_Store

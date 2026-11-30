@@ -1,0 +1,31 @@
+name: clouddesk
+version: '1.0.0'
+config-version: 2
+
+profile: clouddesk
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+analysis-paths: ["analyses"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  clouddesk:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  clouddesk:
+    +schema: raw
+
+# Finance: this MRR value is a placeholder, not real revenue (scrubbed in stg_subscriptions).
+vars:
+  mrr_placeholder: 99999
