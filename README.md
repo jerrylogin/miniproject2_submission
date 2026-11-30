@@ -2,6 +2,10 @@
 
 Layered dbt project: raw seeds → staging → intermediate → marts, plus an SCD Type 2 snapshot.
 
+## Repository
+
+- https://github.com/jerrylogin/miniproject2_submission
+
 ## Requirements
 
 - Packages in `requirements.txt` (includes `dbt-core` and `dbt-duckdb`)
